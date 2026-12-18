@@ -1,0 +1,470 @@
+{
+  "name": "Smart Factory Fault Detection and Maintenance Agent",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "smart-factory-alert",
+        "options": {}
+      },
+      "id": "dd041e60-80a5-4c0d-9be1-71c2ade023db",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2.3,
+      "position": [
+        0,
+        64
+      ],
+      "webhookId": "0feabe66-a4f4-4037-b247-335b18748e73"
+    },
+    {
+      "parameters": {
+        "jsCode": "const input = $json.body ?? $json;\nconst rawSpare = input.spare_part_available;\nconst data = {\n  ...input,\n  spare_part_available: rawSpare === true || String(rawSpare).toLowerCase() === \"true\"\n};\n\nconst temperature = Number(data.temperature);\nconst vibration = Number(data.vibration);\n\nconst validMachineIds = [\"M001\", \"M002\", \"M003\"];\n\nconst valid =\n  validMachineIds.includes(data.machine_id) &&\n  Number.isFinite(temperature) &&\n  Number.isFinite(vibration) &&\n  temperature >= 0 &&\n  temperature <= 200 &&\n  vibration >= 0 &&\n  vibration <= 20;\n\nreturn [{\n  json: {\n    ...data,\n    temperature,\n    vibration,\n    valid: valid,\n    validation_message: valid\n      ? \"Sensor data validated successfully\"\n      : \"Invalid machine ID or sensor readings\"\n  }\n}];"
+      },
+      "id": "38bc3405-60c8-4e81-8436-141b1f67e0b0",
+      "name": "Code in JavaScript",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "3a9499fa-bbce-4797-b5cf-2808461c4b9b",
+              "leftValue": "={{ $json.valid }}",
+              "rightValue": false,
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "70a0d728-0419-4b1f-aa79-0c13f452d429",
+      "name": "If",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        528,
+        64
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data = $json;\n\n// Analyze machine condition\nlet fault = \"\";\nlet risk = \"\";\nlet maintenancePlan = \"\";\nlet highRisk = false;\n\nif (data.temperature >= 90 && data.vibration >= 7) {\n  fault = \"Possible bearing damage or cooling system failure\";\n  risk = \"HIGH\";\n  maintenancePlan = \"Stop and inspect the machine after manager approval\";\n  highRisk = true;\n}\nelse if (data.temperature >= 80 || data.vibration >= 6) {\n  fault = \"Possible overheating or vibration issue\";\n  risk = \"MEDIUM\";\n  maintenancePlan = \"Schedule maintenance inspection\";\n}\nelse {\n  fault = \"No major abnormality detected\";\n  risk = \"LOW\";\n  maintenancePlan = \"Continue monitoring\";\n}\n\n// Create maintenance plan\nreturn [{\n  json: {\n    ...data,\n    possible_fault: fault,\n    risk_level: risk,\n    maintenance_plan: maintenancePlan,\n    high_risk_action: highRisk,\n    analysis_status: \"Analysis completed\"\n  }\n}];\n"
+      },
+      "id": "0d3e74bb-7763-4949-aa2b-f0dd772abfef",
+      "name": "ReAct Agent - Fault Analysis",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        528,
+        -176
+      ]
+    },
+    {
+      "parameters": {
+        "promptType": "define",
+        "text": "=You are a Smart Factory Maintenance Planning Agent.\n\nUse ONLY the machine data provided below. Never invent, modify, or assume machine values.\n\nMachine ID: {{ $json.machine_id }}\nTemperature: {{ $json.temperature }}\nVibration: {{ $json.vibration }}\nMachine Status: {{ $json.machine_status ?? 'Not provided' }}\nRisk Level: {{ $json.risk_level }}\nPossible Fault: {{ $json.possible_fault }}\nSpare Part Available: {{ $json.spare_part_available }}\n\nIMPORTANT RULES:\n1. Preserve all machine values exactly as received.\n2. If spare_part_available is true, report that the spare part is available.\n3. If spare_part_available is false, request the required spare part.\n4. For HIGH risk, recommend appropriate safety controls and manager escalation.\n5. Do not invent machine IDs, temperatures, vibration values, or delivery dates.\n6. Create a maintenance plan based only on the supplied information.",
+        "batching": {}
+      },
+      "id": "c5d71f52-93cf-4a35-858d-f72a5ef78421",
+      "name": "AI Maintenance Planner",
+      "type": "@n8n/n8n-nodes-langchain.chainLlm",
+      "typeVersion": 1.9,
+      "position": [
+        768,
+        96
+      ]
+    },
+    {
+      "parameters": {
+        "model": {
+          "__rl": true,
+          "mode": "list",
+          "value": "gpt-6.2-sol",
+          "cachedResultName": "gpt-6.2-sol"
+        },
+        "builtInTools": {},
+        "options": {}
+      },
+      "id": "f5e54ca5-1ef9-4d3d-9be2-4e595f558620",
+      "name": "OpenAI Chat Model",
+      "type": "@n8n/n8n-nodes-langchain.lmChatOpenAi",
+      "typeVersion": 1.3,
+      "position": [
+        816,
+        256
+      ],
+      "credentials": {
+        "openAiApi": {
+          "id": null,
+          "name": "Gateway credits",
+          "__aiGatewayManaged": true
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "return [{\n  json: {\n    ...$('ReAct Agent - Fault Analysis').item.json,\n    ai_maintenance_plan: $json.text\n  }\n}];"
+      },
+      "id": "c4e8285f-149a-4f14-9a42-cb4f5e794049",
+      "name": "Attach AI Plan",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "\nconst data = $json;\n\nlet criticStatus = \"APPROVED\";\nlet feedback = \"Maintenance plan is reasonable.\";\n\nlet retryCount = data.retry_count || 0;\n\n// Check maintenance plan\nif (!data.machine_id || !data.possible_fault) {\n  criticStatus = \"REJECTED\";\n  feedback = \"Missing machine or fault information.\";\n}\n\nelse if (\n  data.spare_part_available === false &&\n  data.high_risk_action === true\n) {\n  criticStatus = \"REJECTED\";\n  feedback = \"Required spare part unavailable. Revise maintenance plan.\";\n}\n\nelse if (\n  data.high_risk_action === true &&\n  !data.maintenance_plan.toLowerCase().includes(\"approval\")\n) {\n  criticStatus = \"REJECTED\";\n  feedback = \"High-risk action requires manager approval.\";\n}\n\nreturn [{\n  json: {\n    ...data,\n    critic_status: criticStatus,\n    critic_feedback: feedback,\n    retry_count: retryCount,\n    critic_review: \"Completed\"\n  }\n}];\n"
+      },
+      "id": "7b2d0b28-6b6e-4c37-97fd-6446f94d9496",
+      "name": "Critic - Maintenance Plan Review",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1344,
+        -128
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "961cd78d-b1af-44b4-93e1-43e9e8452b74",
+              "leftValue": "={{ $json.critic_status }}",
+              "rightValue": "APPROVED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "d762fb6a-c3b1-40e1-8bc3-5b16128b80f7",
+      "name": "Check Critic Approval",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        832,
+        -336
+      ]
+    },
+    {
+      "parameters": {
+        "resume": "form",
+        "formTitle": "Maintenance Approval",
+        "formDescription": "Review the machine fault and maintenance plan",
+        "formFields": {
+          "values": [
+            {
+              "fieldLabel": "Manager Decision",
+              "placeholder": "Type APPROVED or REJECTED",
+              "requiredField": true
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "3bae4b82-33ab-4dfb-b461-b1e2dfa4eba6",
+      "name": "Human Approval - Manager",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.2,
+      "position": [
+        1088,
+        -480
+      ],
+      "webhookId": "058110b6-5a66-4244-a8ec-f0abaf1b5296"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "33ab1958-8427-4aac-b4f4-cc4c9a27a9ca",
+              "name": "final_status",
+              "value": "REJECTED_BY_CRITIC",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "id": "6e619977-4176-4382-9b39-77c7cad1ce02",
+      "name": "Edit Fields",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1088,
+        -288
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "14608c9d-08bc-4b98-b0b4-53f411214edf",
+              "name": "maintenance_status",
+              "value": "APPROVED",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1712,
+        -496
+      ],
+      "id": "542ac289-d87f-46ed-b046-0d8d1807352b",
+      "name": "Maintenance Approved"
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 4
+          },
+          "conditions": [
+            {
+              "id": "01e49907-5b9e-4c2f-9d94-fccbe837cd29",
+              "leftValue": "={{ $json[\"Manager Decision\"] }}",
+              "rightValue": "APPROVED",
+              "operator": {
+                "type": "string",
+                "operation": "equals"
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.4,
+      "position": [
+        1376,
+        -480
+      ],
+      "id": "f473589c-6a0c-4e73-a2e3-063c1110fbbc",
+      "name": "manager decision handling"
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "24cd9169-1d8f-453e-832d-dc43ca851da8",
+              "name": "maintenance_status",
+              "value": "REJECTED",
+              "type": "string"
+            },
+            {
+              "id": "f28bb85f-2820-432a-9921-03a84d2c6485",
+              "name": "action_required",
+              "value": "Revise maintenance plan",
+              "type": "string"
+            }
+          ]
+        },
+        "includeOtherFields": true,
+        "options": {}
+      },
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.5,
+      "position": [
+        1696,
+        -272
+      ],
+      "id": "9e03fea4-5a12-4ef4-84dc-cceff76f4d22",
+      "name": "Maintenance Rejected"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Webhook": {
+      "main": [
+        [
+          {
+            "node": "Code in JavaScript",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code in JavaScript": {
+      "main": [
+        [
+          {
+            "node": "If",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "If": {
+      "main": [
+        [
+          {
+            "node": "ReAct Agent - Fault Analysis",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "ReAct Agent - Fault Analysis": {
+      "main": [
+        [
+          {
+            "node": "AI Maintenance Planner",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "AI Maintenance Planner": {
+      "main": [
+        [
+          {
+            "node": "Attach AI Plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Chat Model": {
+      "ai_languageModel": [
+        [
+          {
+            "node": "AI Maintenance Planner",
+            "type": "ai_languageModel",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Attach AI Plan": {
+      "main": [
+        [
+          {
+            "node": "Critic - Maintenance Plan Review",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Critic - Maintenance Plan Review": {
+      "main": [
+        [
+          {
+            "node": "Check Critic Approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check Critic Approval": {
+      "main": [
+        [
+          {
+            "node": "Human Approval - Manager",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Edit Fields",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Human Approval - Manager": {
+      "main": [
+        [
+          {
+            "node": "manager decision handling",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "manager decision handling": {
+      "main": [
+        [
+          {
+            "node": "Maintenance Approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Maintenance Rejected",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "binaryMode": "separate",
+    "availableInMCP": true
+  },
+  "versionId": "faeaf3a1-b242-4238-b6f6-7108a37a1fa2",
+  "meta": {
+    "instanceId": "2f44185b126c2638ae08034da332972314044bc2e6d3512cc1cf1ce595d9f0da"
+  },
+  "nodeGroups": [],
+  "id": "OrC6acyr1doaYZED",
+  "tags": []
+}
